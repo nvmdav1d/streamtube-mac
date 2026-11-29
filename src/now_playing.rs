@@ -1,7 +1,7 @@
 //! macOS Now Playing: the title, channel and progress in Control Center and on
 //! the lock screen, and the keyboard's play/pause/skip keys, through the
-//! MediaPlayer framework. The commands go through the same `media_session`
-//! layer as Linux's MPRIS, so every system control acts like the player's own.
+//! MediaPlayer framework. The commands go through `media_session`, so every
+//! system control acts like the player's own buttons.
 use crate::media_session::{self, Clock, Command, Snapshot, State};
 use block2::RcBlock;
 use futures::{StreamExt, channel::mpsc};

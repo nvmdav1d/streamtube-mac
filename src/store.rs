@@ -30,8 +30,6 @@ pub struct Settings {
     pub original_video_titles: bool,
     // Backend
     pub stream_backend: String,
-    /// Linux: "auto", "x11" or "wayland" (see display.rs)
-    pub display_server: String,
     pub ytdlp_path: String,
     pub proxy: String,
     // Player
@@ -182,7 +180,6 @@ impl Default for Settings {
             language: "en".into(),
             original_video_titles: false,
             stream_backend: "auto".into(),
-            display_server: "auto".into(),
             ytdlp_path: String::new(),
             proxy: String::new(),
             theater_mode: false,
@@ -406,9 +403,8 @@ pub fn proxy_setting() -> Option<String> {
     (!p.trim().is_empty()).then_some(p)
 }
 
-/// The profile holds the sign-in (OAuth tokens and Google cookies), so on Linux and
-/// macOS only its owner may open it: the folder is 0700 and the files already in it
-/// 0600. Windows keeps %APPDATA% per user already.
+/// The profile holds the sign-in (OAuth tokens and Google cookies), so only its owner may open it: the folder is 0700 and the files already in it
+/// 0600.
 #[cfg(unix)]
 fn make_private(dir: &std::path::Path) {
     use std::os::unix::fs::PermissionsExt;

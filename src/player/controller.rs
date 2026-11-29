@@ -448,8 +448,6 @@ impl Player {
             Err(e) => {
                 let error = e.to_string();
                 self.init_error = Some(match error.as_str() {
-                    #[cfg(windows)]
-                    super::mpv::MISSING_WINDOWS_MPV => translate(super::mpv::MISSING_WINDOWS_MPV).to_owned(),
                     _ => tf!("Could not start the video engine (libmpv): {0}", error),
                 });
                 None
@@ -2267,12 +2265,12 @@ pub const CAPTION_OPACITIES: &[(u32, &str)] = &[(25, "25%"), (50, "50%"), (75, "
 pub const CAPTION_EDGES: &[(&str, &str)] = &[("outline-shadow", "Outline and shadow"), ("outline", "Outline"), ("shadow", "Drop shadow"), ("none", "None")];
 
 pub fn caption_font(key: &str) -> &'static str {
-    if cfg!(windows) {
+    if cfg!(target_os = "macos") {
         match key {
             "serif" => "Georgia",
-            "mono" => "Consolas",
-            "casual" => "Comic Sans MS",
-            _ => "Segoe UI",
+            "mono" => "Menlo",
+            "casual" => "Marker Felt",
+            _ => "Helvetica Neue",
         }
     } else {
         match key {

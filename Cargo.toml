@@ -41,16 +41,6 @@ objc2-app-kit = "0.3.2"
 objc2-foundation = "0.3.2"
 objc2-media-player = "0.3.2"
 
-[target.'cfg(target_os = "windows")'.dependencies]
-# already in the tree through GPUI's Windows backend
-windows = { version = "0.62", features = ["Foundation", "Media", "Win32_System_Com", "Win32_System_LibraryLoader", "Win32_System_WinRT", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
-
-[target.'cfg(target_os = "linux")'.dependencies]
-# already in the tree through GPUI (ashpd); MPRIS for the desktop's media widget, see src/mpris.rs
-zbus = { version = "5", default-features = false, features = ["async-io"] }
-wayland-client = { version = "0.31", features = ["system", "dlopen"] }
-wayland-protocols = { version = "0.32", features = ["client", "unstable"] }
-
 [profile.dev.package."*"]
 opt-level = 2
 
@@ -61,17 +51,7 @@ lto = "thin"
 [profile.dev]
 opt-level = 1
 
-[build-dependencies]
-embed-resource = "3"
-
-# GPUI's Windows text backend with one fix: right-to-left text (Arabic, Hebrew)
-# needs visual glyph ordering. See vendor/gpui-pre-windows/PATCHES.md.
 [patch.crates-io]
-gpui-pre-windows = { path = "vendor/gpui-pre-windows" }
-# xim-ctext 0.3 with a decoder that handles non-UTF-8 compound text such as
-# Cyrillic, which made typing in some Linux input methods crash the app (#248).
-# See vendor/xim-ctext/Cargo.toml.
-xim-ctext = { path = "vendor/xim-ctext" }
 
 # GPUI's macOS backend with three Option::map_or_default calls (unstable) replaced
 # so it builds on stable Rust. See vendor/gpui-pre-macos/PATCHES.md.

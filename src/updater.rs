@@ -1,19 +1,16 @@
-//! In-app updates from the project's GitHub releases (pre-releases included).
+//! Update checks against this project's GitHub releases (pre-releases included).
+//! A new version opens its release page, where the .dmg is downloaded.
 use crate::api::http;
 use crate::i18n::tf;
 use crate::store;
 use crate::ui::{blocking, toast};
 use gpui_kit::*;
-use anyhow::{Context as _, Result, anyhow};
+use anyhow::{Result, anyhow};
 use serde_json::Value;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-const REPO: &str = "Avaneesh-Inamdar/Stream-Tube-Desktop";
-/// Where release files may come from. The project is moving to the StreamTubeProject
-/// organization; once it has, GitHub serves the files from there, so versions from
-/// before the move have to accept both places to keep updating.
-const RELEASE_REPOS: [&str; 2] = [REPO, "StreamTubeProject/Stream-Tube-Desktop"];
-pub const RELEASES_PAGE: &str = "https://github.com/Avaneesh-Inamdar/Stream-Tube-Desktop/releases";
+const REPO: &str = "nvmdav1d/streamtube-mac";
+pub const RELEASES_PAGE: &str = "https://github.com/nvmdav1d/streamtube-mac/releases";
 
 #[derive(Clone, Debug)]
 pub struct Release {
@@ -22,11 +19,12 @@ pub struct Release {
     pub notes: String,
     pub page: String,
     pub prerelease: bool,
-    /// installer (Windows) or archive (Linux) for this platform
+    /// the .dmg for this Mac
     pub asset: Option<Asset>,
 }
 
 #[derive(Clone, Debug)]
+#[allow(dead_code)] // kept with the release so a future in-app installer has the file's details
 pub struct Asset {
     pub name: String,
     pub url: String,
@@ -42,6 +40,7 @@ pub enum Status {
     Checking,
     UpToDate,
     Available(Release),
+    #[allow(dead_code)] // the dialog still draws it; a Mac update opens the release page instead
     Downloading(Release, f32),
     Error(String),
 }
@@ -88,11 +87,7 @@ pub fn is_newer(tag: &str, current: &str) -> bool {
 fn pick_asset(assets: &[Value]) -> Option<Asset> {
     let want = |name: &str| {
         let n = name.to_ascii_lowercase();
-        if cfg!(windows) {
-            n.ends_with(".exe") && n.contains("setup")
-        } else {
-            n.contains("linux") && (n.ends_with(".tar.gz") || n.ends_with(".appimage"))
-        }
+        n.ends_with(".dmg")
     };
     assets.iter().find_map(|a| {
         let name = a.get("name")?.as_str()?;
@@ -102,7 +97,7 @@ fn pick_asset(assets: &[Value]) -> Option<Asset> {
         let url = a.get("browser_download_url")?.as_str()?;
         // only files of this project's releases, saved under a plain file name
         let plain = !name.is_empty() && !name.contains(['/', '\\', ':']) && !name.starts_with('.');
-        let ours = RELEASE_REPOS.iter().any(|repo| url.starts_with(&format!("https://github.com/{repo}/releases/download/")));
+        let ours = url.starts_with(&format!("https://github.com/{REPO}/releases/download/"));
         if !plain || !ours {
             return None;
         }
@@ -221,155 +216,38 @@ pub fn skip(cx: &mut App) {
     }
 }
 
-/// Downloads the new version and starts installing it. On Windows the installer
-/// runs silently, replaces the app and opens it again.
+/// A Mac has no silent installer: the release page has the .dmg to open and drag to Applications.
 pub fn install(cx: &mut App) {
-    let rel = match &cx.default_global::<Updates>().status {
-        Status::Available(r) => r.clone(),
-        _ => return,
-    };
-    let Some(Asset { name, url, size, sha256 }) = rel.asset.clone().filter(|_| cfg!(windows)) else {
-        // no installer for this platform: the release page has the downloads
-        let _ = open::that(&rel.page);
-        return;
-    };
-    set_status(Status::Downloading(rel.clone(), 0.0), cx);
-    let progress = std::sync::Arc::new(parking_lot::Mutex::new(0.0f32));
-    let p2 = progress.clone();
-    let result: std::sync::Arc<parking_lot::Mutex<Option<Result<std::path::PathBuf>>>> = Default::default();
-    let r2 = result.clone();
-    std::thread::spawn(move || {
-        let res = (|| -> Result<std::path::PathBuf> {
-            // the app's own folder, not a predictable path in a shared temp folder
-            let dir = crate::store::data_dir().join("update");
-            let _ = std::fs::remove_dir_all(&dir);
-            std::fs::create_dir_all(&dir)?;
-            let path = dir.join(&name);
-            let mut f = std::fs::File::create(&path)?;
-            http::download_to(&url, &mut f, |done, total| {
-                let total = total.unwrap_or(size).max(1);
-                *p2.lock() = (done as f32 / total as f32).min(1.0);
-                true
-            })
-            .context("download failed")?;
-            drop(f);
-            if size > 0 && std::fs::metadata(&path)?.len() != size {
-                anyhow::bail!("the download is incomplete");
-            }
-            // the installer runs only if it is exactly the file GitHub has on the release
-            let Some(want) = sha256 else {
-                let _ = std::fs::remove_file(&path);
-                anyhow::bail!("GitHub gave no checksum for the installer. Download it from the releases page");
-            };
-            if file_sha256(&path)? != want {
-                let _ = std::fs::remove_file(&path);
-                anyhow::bail!("the download doesn't match the release's checksum");
-            }
-            Ok(path)
-        })();
-        *r2.lock() = Some(res);
-    });
-    cx.spawn(async move |cx| {
-        let res = loop {
-            cx.background_executor().timer(std::time::Duration::from_millis(250)).await;
-            if let Some(r) = result.lock().take() {
-                break r;
-            }
-            let p = *progress.lock();
-            let rel2 = rel.clone();
-            cx.update(|cx| set_status(Status::Downloading(rel2, p), cx));
-        };
-        cx.update(|cx| match res {
-            Ok(path) => run_installer(&path, rel, cx),
-            Err(e) => {
-                set_status(Status::Available(rel), cx);
-                toast(cx, tf!("Update failed: {0}", e));
-            }
-        });
-    })
-    .detach();
-}
-
-fn installer_command(path: &std::path::Path, executable: Option<&std::path::Path>) -> std::process::Command {
-    let mut command = std::process::Command::new(path);
-    command.args(["/SP-", "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS", "/RESTARTAPPLICATIONS"]);
-    if let Some(dir) = executable.and_then(portable_dir) {
-        let mut destination = std::ffi::OsString::from("/DIR=");
-        destination.push(dir);
-        command.arg("/PORTABLEUPDATE=1").arg(destination);
-    }
-    command
-}
-
-fn portable_dir(executable: &std::path::Path) -> Option<&std::path::Path> {
-    let dir = executable.parent()?;
-    let name = executable.file_name()?.to_str()?;
-    let portable = dir.join("streamtube.portable").is_file() || dir.join("README.md").is_file();
-    (name.eq_ignore_ascii_case("streamtube.exe") && portable && dir.join("libmpv-2.dll").is_file()).then_some(dir)
-}
-
-fn run_installer(path: &std::path::Path, rel: Release, cx: &mut App) {
-    let executable = std::env::current_exe().ok();
-    let mut command = installer_command(path, executable.as_deref());
-    match command.spawn() {
-        Ok(_) => {
-            store::kv_set("update_skip", "");
-            crate::flush_watch_history(cx);
-            cx.quit();
-        }
-        Err(e) => {
-            set_status(Status::Available(rel), cx);
-            toast(cx, tf!("Could not start the installer: {0}", e));
-        }
+    if let Status::Available(r) = &cx.default_global::<Updates>().status {
+        let _ = open::that(&r.page);
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{installer_command, is_newer, pick_asset};
+    use super::{REPO, is_newer, pick_asset};
+    use serde_json::Value;
 
     #[test]
-    fn portable_update_targets_the_running_copy() {
-        let dir = crate::store::data_dir().join("Папка Stream Tube");
-        std::fs::create_dir_all(&dir).unwrap();
-        let executable = dir.join("streamtube.exe");
-        let setup = std::path::Path::new("update-setup.exe");
-        std::fs::write(dir.join("libmpv-2.dll"), []).unwrap();
-        assert!(!installer_command(setup, Some(&executable)).get_args().any(|arg| arg == "/PORTABLEUPDATE=1"));
-
-        // ZIPs released before the marker shipped include the README.
-        std::fs::write(dir.join("README.md"), []).unwrap();
-        let command = installer_command(setup, Some(&executable));
-        let mut destination = std::ffi::OsString::from("/DIR=");
-        destination.push(dir);
-        assert!(command.get_args().any(|arg| arg == "/PORTABLEUPDATE=1"));
-        assert!(command.get_args().any(|arg| arg == destination));
+    fn newer_versions() {
+        assert!(is_newer("v1.0.3", "1.0.2"));
+        assert!(is_newer("v1.1.0", "1.0.9"));
+        assert!(!is_newer("v1.0.2", "1.0.2"));
+        assert!(!is_newer("v1.0.2-mac.1", "1.0.2"));
+        assert!(!is_newer("v1.0.1", "1.0.2"));
     }
-    #[test]
-    fn versions() {
-        assert!(is_newer("v0.1.0", "0.1.0-alpha"));
-        assert!(is_newer("v0.1.0-beta", "0.1.0-alpha"));
-        assert!(is_newer("v0.1.0-alpha.2", "0.1.0-alpha"));
-        assert!(is_newer("v0.2.0-alpha", "0.1.0"));
-        assert!(!is_newer("v0.1.0-alpha", "0.1.0-alpha"));
-        assert!(!is_newer("v0.1.0-alpha", "0.1.0"));
+
+    fn asset(name: &str, url: &str) -> Value {
+        serde_json::json!({ "name": name, "browser_download_url": url, "size": 1 })
     }
 
     #[test]
-    fn assets_come_from_this_repo_with_a_checksum() {
-        let ext = if cfg!(windows) { "setup.exe" } else { "linux-x86_64.tar.gz" };
-        let asset = |name: &str, url: &str| {
-            serde_json::json!({ "name": name, "browser_download_url": url, "size": 5, "digest": format!("sha256:{}", "AB".repeat(32)) })
-        };
-        let good = format!("StreamTube-1.0.0-{ext}");
-        let ok = pick_asset(&[asset(&good, &format!("https://github.com/{}/releases/download/v1.0.0/{good}", super::REPO))]).unwrap();
-        assert_eq!(ok.sha256.as_deref(), Some("ab".repeat(32).as_str()));
-        // another repository, or a name that is a path
-        assert!(pick_asset(&[asset(&good, &format!("https://github.com/someone/else/releases/download/v1.0.0/{good}"))]).is_none());
-        assert!(pick_asset(&[asset(&format!("..\\{good}"), &format!("https://github.com/{}/releases/download/v1.0.0/x", super::REPO))]).is_none());
-        // the organization the project is moving to, but not names that only start the same
-        assert!(pick_asset(&[asset(&good, &format!("https://github.com/StreamTubeProject/Stream-Tube-Desktop/releases/download/v1.0.0/{good}"))]).is_some());
-        assert!(pick_asset(&[asset(&good, &format!("https://github.com/StreamTubeProject/Stream-Tube-Desktop-fork/releases/download/v1.0.0/{good}"))]).is_none());
-        assert!(pick_asset(&[asset(&good, &format!("https://github.com/StreamTubeProjectX/Stream-Tube-Desktop/releases/download/v1.0.0/{good}"))]).is_none());
+    fn picks_this_projects_dmg_only() {
+        let good = "StreamTube-1.0.3-arm64.dmg";
+        let url = |repo: &str, name: &str| format!("https://github.com/{repo}/releases/download/v1.0.3/{name}");
+        assert!(pick_asset(&[asset(good, &url(REPO, good))]).is_some());
+        assert!(pick_asset(&[asset(good, &url("someone/else", good))]).is_none());
+        assert!(pick_asset(&[asset("notes.txt", &url(REPO, "notes.txt"))]).is_none());
+        assert!(pick_asset(&[asset("../x.dmg", &url(REPO, "x.dmg"))]).is_none());
     }
 }

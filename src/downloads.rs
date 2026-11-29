@@ -514,23 +514,15 @@ pub fn open_external_at(id: &str, time: f64, cx: &mut App) {
 /// The external player "Automatic" would use: VLC or mpv when installed.
 pub fn detect_player() -> Option<(&'static str, String)> {
     let on_path = |exe: &str| -> Option<String> {
-        let name = if cfg!(windows) { format!("{exe}.exe") } else { exe.to_string() };
+        let name = exe.to_string();
         std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(&name)).find(|p| p.is_file()).map(|p| p.to_string_lossy().into_owned())
     };
     let mut found: Vec<(&'static str, String)> = Vec::new();
-    if cfg!(windows) {
-        for var in ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"] {
-            if let Some(root) = std::env::var_os(var) {
-                let p = std::path::Path::new(&root).join("VideoLAN").join("VLC").join("vlc.exe");
-                if p.is_file() {
-                    found.push(("VLC", p.to_string_lossy().into_owned()));
-                }
-            }
-        }
-        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-            let p = std::path::Path::new(&local).join("Programs").join("mpv").join("mpv.exe");
-            if p.is_file() {
-                found.push(("mpv", p.to_string_lossy().into_owned()));
+    // Mac apps are not on PATH
+    if cfg!(target_os = "macos") {
+        for (name, path) in [("VLC", "/Applications/VLC.app/Contents/MacOS/VLC"), ("mpv", "/Applications/mpv.app/Contents/MacOS/mpv")] {
+            if std::path::Path::new(path).is_file() {
+                found.push((name, path.to_string()));
             }
         }
     }
@@ -704,17 +696,8 @@ pub fn open_file(path: &str, cx: &mut App) {
         toast(cx, translate("File not found (moved or deleted)"));
         return;
     };
-    // the default app is launched off the UI thread; Explorer is the most
-    // reliable way to hand a file to its default app on Windows
+    // the default app is launched off the UI thread
     std::thread::spawn(move || {
-        #[cfg(windows)]
-        {
-            let mut c = Command::new("explorer");
-            c.arg(&path);
-            if c.spawn().is_ok() {
-                return;
-            }
-        }
         let _ = open::that(&path);
     });
 }
@@ -786,17 +769,9 @@ pub fn load_history(cx: &mut App) {
 static FFMPEG_FETCHING: AtomicBool = AtomicBool::new(false);
 static PENDING: Mutex<Vec<(VideoItem, Option<String>)>> = Mutex::new(Vec::new());
 
-/// yt-dlp's FFmpeg builds: (repository, release, file). The Linux one is static,
-/// so it runs on any distribution.
-const FFMPEG_ASSET: (&str, &str, &str) = (
-    "yt-dlp/FFmpeg-Builds",
-    "tags/latest",
-    if cfg!(windows) { "ffmpeg-master-latest-win64-gpl-shared.zip" } else { "ffmpeg-master-latest-linux64-gpl.tar.xz" },
-);
-
 /// Download sizes shown on the buttons that fetch the tools.
-pub const FFMPEG_SIZE: &str = if cfg!(windows) { "91 MB" } else { "158 MB" };
-pub const YTDLP_SIZE: &str = if cfg!(windows) { "24 MB" } else { "41 MB" };
+pub const FFMPEG_SIZE: &str = "Homebrew";
+pub const YTDLP_SIZE: &str = "36 MB";
 
 /// Downloads a file from a GitHub release into `dest`, and keeps it only if it
 /// matches the SHA-256 GitHub lists for it. `release` is "latest" or "tags/<tag>".
@@ -886,7 +861,7 @@ fn ffmpeg_dir() -> std::path::PathBuf {
 
 /// FFmpeg next to the app, in the app's data folder, or on PATH.
 pub fn ffmpeg_path() -> Option<String> {
-    let exe = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
+    let exe = "ffmpeg";
     let mut cands = vec![ffmpeg_dir().join(exe)];
     if let Some(d) = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.to_path_buf())) {
         cands.push(d.join(exe));
@@ -905,80 +880,16 @@ pub fn ffmpeg_path() -> Option<String> {
     on_path.then(|| "ffmpeg".to_string())
 }
 
-/// Downloads FFmpeg into the data folder, then starts the downloads waiting for it.
+/// There is no macOS FFmpeg build to fetch (yt-dlp publishes none): Homebrew has it.
 pub fn fetch_ffmpeg(cx: &mut App) {
-    if FFMPEG_FETCHING.swap(true, Ordering::SeqCst) {
-        return;
-    }
-    FFMPEG_PCT.store(0, Ordering::SeqCst);
-    toast(cx, translate("Downloading FFmpeg…"));
-    repaint_while(&FFMPEG_FETCHING, cx);
-    cx.spawn(async move |cx| {
-        let res = crate::ui::blocking(|| -> anyhow::Result<()> {
-            let dir = ffmpeg_dir();
-            let tmp = store::data_dir().join("ffmpeg-download");
-            let _ = std::fs::remove_dir_all(&tmp);
-            std::fs::create_dir_all(&tmp)?;
-            let archive = tmp.join(FFMPEG_ASSET.2);
-            download_github_asset_progress(FFMPEG_ASSET, &archive, Some(&FFMPEG_PCT))?;
-            FFMPEG_PCT.store(UNPACKING, Ordering::SeqCst);
-            // Windows 10+ ships bsdtar, which reads zip files; GNU tar unpacks .tar.xz
-            let mut c = Command::new("tar");
-            c.arg(if cfg!(windows) { "-xf" } else { "-xJf" }).arg(&archive).arg("-C").arg(&tmp);
-            hide_window(&mut c);
-            if !c.status()?.success() {
-                anyhow::bail!("could not unpack FFmpeg");
-            }
-            let exe = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
-            let bin = std::fs::read_dir(&tmp)?
-                .filter_map(Result::ok)
-                .map(|e| e.path().join("bin"))
-                .find(|p| p.join(exe).is_file())
-                .ok_or_else(|| anyhow::anyhow!("{exe} not found in the archive"))?;
-            let _ = std::fs::remove_dir_all(&dir);
-            std::fs::create_dir_all(&dir)?;
-            for e in std::fs::read_dir(&bin)?.filter_map(Result::ok) {
-                // ffmpeg and ffprobe (and on Windows their DLLs); ffplay isn't needed
-                if e.file_name().to_string_lossy().starts_with("ffplay") {
-                    continue;
-                }
-                let to = dir.join(e.file_name());
-                std::fs::copy(e.path(), &to)?;
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::PermissionsExt;
-                    std::fs::set_permissions(&to, std::fs::Permissions::from_mode(0o755))?;
-                }
-            }
-            let _ = std::fs::remove_dir_all(&tmp);
-            Ok(())
-        })
-        .await;
-        FFMPEG_FETCHING.store(false, Ordering::SeqCst);
-        FFMPEG_PCT.store(IDLE, Ordering::SeqCst);
-        TOOLS_GEN.fetch_add(1, Ordering::SeqCst);
-        let _ = cx.update(|cx| {
-            cx.refresh_windows();
-            let pending: Vec<_> = std::mem::take(&mut *PENDING.lock());
-            match res {
-                Ok(()) => {
-                    toast(cx, translate("FFmpeg is ready"));
-                    for (v, f) in pending {
-                        start(v, f, cx);
-                    }
-                }
-                Err(e) => toast(cx, tf!("FFmpeg download failed: {0}", e)),
-            }
-        });
-    })
-    .detach();
+    toast(cx, translate("Install FFmpeg with Homebrew: brew install ffmpeg"));
 }
 
 // ── yt-dlp (the standalone build, kept in the data folder) ──
 
 static YTDLP_FETCHING: AtomicBool = AtomicBool::new(false);
 
-const YTDLP_ASSET: (&str, &str, &str) = ("yt-dlp/yt-dlp", "latest", if cfg!(windows) { "yt-dlp.exe" } else { "yt-dlp_linux" });
+const YTDLP_ASSET: (&str, &str, &str) = ("yt-dlp/yt-dlp", "latest", "yt-dlp_macos");
 
 /// Downloads yt-dlp into the data folder, then starts the downloads waiting for it.
 pub fn fetch_ytdlp(cx: &mut App) {
@@ -990,7 +901,7 @@ pub fn fetch_ytdlp(cx: &mut App) {
     repaint_while(&YTDLP_FETCHING, cx);
     cx.spawn(async move |cx| {
         let res = crate::ui::blocking(|| -> anyhow::Result<()> {
-            let name = if cfg!(windows) { "yt-dlp.exe" } else { "yt-dlp" };
+            let name = "yt-dlp";
             let dest = store::data_dir().join(name);
             let tmp = store::data_dir().join(format!("{name}.part"));
             download_github_asset_progress(YTDLP_ASSET, &tmp, Some(&YTDLP_PCT))?;

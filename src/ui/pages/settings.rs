@@ -403,7 +403,6 @@ fn accent_swatches(cur: u32, cx: &App) -> Div {
                 .on_click(move |_, window, cx| {
                     store::update_settings(|s| s.accent = c);
                     after_change("accent", window, cx);
-                    crate::ui::app_icon::apply(cx);
                 }),
         );
     }
@@ -707,12 +706,6 @@ impl SettingsPage {
                 switch("tbar", s.always_show_tab_bar, |s, v| s.always_show_tab_bar = v, cx),
                 cx,
             ))
-            .when(cfg!(windows), |card| card.child(row(
-                "Minimize to tray",
-                "Keep Stream Tube open in the Windows notification area when you minimize or close it",
-                switch("minimize-to-tray", s.minimize_to_tray, |s, v| s.minimize_to_tray = v, cx),
-                cx,
-            )))
             .child(row("Density", "", self.choice("density", &[("compact".to_string(), "Compact"), ("default".to_string(), "Default"), ("comfortable".to_string(), "Comfortable")], s.density.clone(), |s, v| s.density = v, cx), cx))
             .child(row("Thumbnail corners", "", self.choice("radius", &[(0.0f32, "Square"), (6.0, "Small"), (12.0, "Rounded"), (18.0, "Large")], s.thumb_radius, |s, v| s.thumb_radius = v, cx), cx))
             .child(row("Up next thumbnail size", "", self.choice("up-next-thumbnail-size", store::UP_NEXT_THUMBNAIL_SIZES, s.up_next_thumbnail_width, |s, v| s.up_next_thumbnail_width = v, cx), cx))
@@ -1116,20 +1109,6 @@ impl SettingsPage {
                 ),
                 cx,
             ))
-            .when(cfg!(target_os = "linux"), |d| {
-                d.child(row(
-                    "Display server",
-                    "On Wayland desktops, X11 runs through XWayland. Choose X11 if the window doesn't appear. Takes effect after restart",
-                    self.choice(
-                        "display",
-                        &[("auto".to_string(), "Auto"), ("wayland".to_string(), "Wayland"), ("x11".to_string(), "X11")],
-                        s.display_server.clone(),
-                        |s, v| s.display_server = v,
-                        cx,
-                    ),
-                    cx,
-                ))
-            })
             .child(row(
                 "yt-dlp path",
                 &match &self.ytdlp_version {
@@ -1254,7 +1233,7 @@ impl SettingsPage {
         let mpv = crate::player::mpv::available();
         card(cx)
             .child(row("Stream Tube", &tf!("Version {0}", env!("CARGO_PKG_VERSION")), div(), cx))
-            .child(row("Video engine", if mpv { "libmpv" } else if cfg!(windows) { "libmpv-2.dll not found" } else { "libmpv not found (install the libmpv package)" }, div(), cx))
+            .child(row("Video engine", if mpv { "libmpv" } else { "libmpv not found (reinstall Stream Tube, or run: brew install mpv)" }, div(), cx))
             .child(row("yt-dlp", self.ytdlp_version.as_deref().unwrap_or("not installed"), div(), cx))
             .child({
                 use crate::updater::Status;

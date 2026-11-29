@@ -289,47 +289,23 @@ pub fn browse_continue(token: &str) -> Result<crate::api::types::Page> {
 
 /// Chromium-based browsers the sign-in can use, most likely first.
 fn find_browser() -> Option<(String, PathBuf)> {
-    #[cfg(windows)]
-    {
-        let pf = std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into());
-        let pf86 = std::env::var("ProgramFiles(x86)").unwrap_or_else(|_| r"C:\Program Files (x86)".into());
-        let local = std::env::var("LOCALAPPDATA").unwrap_or_default();
-        let candidates = [
-            ("Google Chrome", format!(r"{pf}\Google\Chrome\Application\chrome.exe")),
-            ("Google Chrome", format!(r"{pf86}\Google\Chrome\Application\chrome.exe")),
-            ("Google Chrome", format!(r"{local}\Google\Chrome\Application\chrome.exe")),
-            ("Microsoft Edge", format!(r"{pf86}\Microsoft\Edge\Application\msedge.exe")),
-            ("Microsoft Edge", format!(r"{pf}\Microsoft\Edge\Application\msedge.exe")),
-            ("Brave", format!(r"{pf}\BraveSoftware\Brave-Browser\Application\brave.exe")),
-            ("Brave", format!(r"{local}\BraveSoftware\Brave-Browser\Application\brave.exe")),
-            ("Chromium", format!(r"{local}\Chromium\Application\chrome.exe")),
-        ];
-        candidates.into_iter().map(|(n, p)| (n.to_string(), PathBuf::from(p))).find(|(_, p)| p.is_file())
-    }
-    #[cfg(not(windows))]
-    {
-        let names = [
-            ("Google Chrome", "google-chrome"),
-            ("Google Chrome", "google-chrome-stable"),
-            ("Chromium", "chromium"),
-            ("Chromium", "chromium-browser"),
-            ("Brave", "brave-browser"),
-            ("Brave", "brave"),
-            ("Microsoft Edge", "microsoft-edge"),
-            ("Microsoft Edge", "microsoft-edge-stable"),
-            ("Vivaldi", "vivaldi"),
-        ];
-        let path = std::env::var_os("PATH")?;
-        for (n, bin) in names {
-            for dir in std::env::split_paths(&path) {
-                let p = dir.join(bin);
-                if p.is_file() {
-                    return Some((n.to_string(), p));
-                }
+    let apps = [
+        ("Google Chrome", "Google Chrome.app/Contents/MacOS/Google Chrome"),
+        ("Chromium", "Chromium.app/Contents/MacOS/Chromium"),
+        ("Brave", "Brave Browser.app/Contents/MacOS/Brave Browser"),
+        ("Microsoft Edge", "Microsoft Edge.app/Contents/MacOS/Microsoft Edge"),
+        ("Vivaldi", "Vivaldi.app/Contents/MacOS/Vivaldi"),
+    ];
+    let user_apps = dirs::home_dir().map(|h| h.join("Applications"));
+    for (n, rel) in apps {
+        for root in [Some(PathBuf::from("/Applications")), user_apps.clone()].into_iter().flatten() {
+            let p = root.join(rel);
+            if p.is_file() {
+                return Some((n.to_string(), p));
             }
         }
-        None
     }
+    None
 }
 
 /// Name of the browser the sign-in will open, if there is one.
@@ -385,26 +361,6 @@ impl Cdp {
                     Ok(())
                 });
             }
-        }
-        #[cfg(windows)]
-        {
-            use std::os::windows::io::AsRawHandle;
-            #[link(name = "kernel32")]
-            unsafe extern "system" {
-                fn SetHandleInformation(handle: *mut std::ffi::c_void, mask: u32, flags: u32) -> i32;
-            }
-            const HANDLE_FLAG_INHERIT: u32 = 1;
-            let (r, w) = (browser_in.as_raw_handle(), browser_out.as_raw_handle());
-            // SAFETY: plain Win32 calls on handles this process owns. Only the
-            // browser's ends become inheritable; ours stay private.
-            unsafe {
-                if SetHandleInformation(r, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) == 0
-                    || SetHandleInformation(w, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) == 0
-                {
-                    return Err(std::io::Error::last_os_error().into());
-                }
-            }
-            cmd.arg(format!("--remote-debugging-io-pipes={},{}", r as usize, w as usize));
         }
         let (tx, replies) = mpsc::channel();
         std::thread::Builder::new().name("signin-devtools".into()).spawn(move || {
@@ -546,9 +502,6 @@ fn sign_in_command(exe: &std::path::Path, profile: &std::path::Path) -> std::pro
     cmd.arg(format!("--user-data-dir={}", profile.display()))
         .args(["--no-first-run", "--no-default-browser-check", "--disable-sync"]);
     // the window and the headless copy must encrypt cookies with the same key
-    #[cfg(target_os = "linux")]
-    cmd.arg("--password-store=basic");
-    #[cfg(target_os = "macos")]
     cmd.arg("--use-mock-keychain");
     if let Some(p) = crate::store::proxy_setting() {
         cmd.arg(format!("--proxy-server={p}"));
@@ -594,17 +547,6 @@ fn sign_in_window(exe: &std::path::Path, profile: &std::path::Path, cancel: &Ato
 /// cookies to disk; it is killed if it hasn't gone after a few seconds.
 fn close_gracefully(child: &mut std::process::Child) {
     if !matches!(child.try_wait(), Ok(Some(_))) {
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            let _ = std::process::Command::new("taskkill")
-                .args(["/PID", &child.id().to_string()])
-                .creation_flags(CREATE_NO_WINDOW)
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .status();
-        }
         #[cfg(unix)]
         {
             let _ = std::process::Command::new("kill")

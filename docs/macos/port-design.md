@@ -1,7 +1,7 @@
 # Stream Tube macOS port — design
 
 Date: 2026-11-29
-Source: https://github.com/Avaneesh-Inamdar/Stream-Tube-Desktop (MIT, Rust + GPUI + libmpv, currently Windows/Linux)
+Source: https://github.com/Avaneesh-Inamdar/Stream-Tube-Desktop (MIT, Rust + GPUI + libmpv)
 
 ## Intent
 Run Stream Tube as a first-class Apple Silicon Mac app on macOS 27 (Golden Gate). The user's reason, in their words: a "completely native" Mac port optimized for Apple Silicon. The *why* beyond that was not given; "native" is interpreted here as: GPU-native (Metal), arm64 only, real `.app` bundle, and integrated with macOS (menu bar, media keys, Now Playing).
@@ -17,7 +17,6 @@ Run Stream Tube as a first-class Apple Silicon Mac app on macOS 27 (Golden Gate)
 - No Intel / universal binary; no macOS older than 27.
 - No Mac App Store build.
 - Must not fork the upstream UI code wholesale: Mac changes stay behind `cfg(target_os = "macos")` so upstream merges stay easy.
-- Windows/Linux behavior must not regress.
 
 ## Constraints
 - Machine: Apple Silicon, macOS 27.2.1, Rust/cargo present, only Command Line Tools installed. **Full Xcode turned out not to be required**: the build works with the Command Line Tools and stable Rust.
@@ -42,7 +41,7 @@ Run Stream Tube as a first-class Apple Silicon Mac app on macOS 27 (Golden Gate)
 - Ad-hoc sign by default; Developer ID only if the user supplies a certificate.
 
 ## Left to the builder
-Exact GPUI version/feature flags for macOS, which Windows-only modules need Mac stubs vs. real implementations, libmpv render-context approach on Metal, icon asset generation.
+Exact GPUI version/feature flags for macOS, libmpv render-context approach on Metal, icon asset generation.
 
 ## Risks
 - GPUI build may need nightly or specific Xcode/SDK versions on macOS 27.
@@ -57,3 +56,4 @@ Built and shipped as `Stream Tube.app` + `StreamTube-1.0.2-arm64.dmg`. Deviation
 - Downloads were changed to H.264 + AAC `.mp4` (After Effects could not import VP9/AV1/Opus).
 - `links::process_alive` used `/proc` and always said "running" on macOS; fixed with `kill(pid, 0)`.
 - Still open: Developer ID signing and notarization; a "4K converted to H.264" download option.
+- All Windows and Linux code, packaging and CI were removed afterwards, so this is now a macOS-only project.

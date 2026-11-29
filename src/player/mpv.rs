@@ -1,5 +1,5 @@
 //! Minimal dynamic binding to libmpv (client API + software render API).
-//! libmpv-2.dll is loaded at runtime so no import library is required.
+//! libmpv is loaded at runtime so no import library is required.
 #![allow(non_camel_case_types)]
 use anyhow::{Result, anyhow};
 use libloading::Library;
@@ -157,57 +157,13 @@ struct Fns {
     client_api_version: unsafe extern "C" fn() -> c_ulong,
 }
 
-#[cfg(windows)]
-const LIBRARY_NAMES: &[&str] = &["libmpv-2.dll", "mpv-2.dll"];
-#[cfg(target_os = "macos")]
 const LIBRARY_NAMES: &[&str] = &["libmpv.2.dylib"];
-#[cfg(not(any(windows, target_os = "macos")))]
-const LIBRARY_NAMES: &[&str] = &["libmpv.so.2", "libmpv.so.1", "libmpv.so"];
 
-#[cfg(windows)]
-pub(super) const MISSING_WINDOWS_MPV: &str =
-    "libmpv-2.dll is missing. Extract the entire Windows ZIP before opening streamtube.exe, or use the Windows installer.";
 
-/// Linux lookup order for libmpv.
-///
-/// A distro's own `libmpv.so.2` (mpv ≥ 0.35) is tried before a bundled
-/// `libmpv.so.1` (mpv 0.34, FFmpeg 4.4): seeking past the demuxer cache of
-/// an HLS fMP4 stream corrupts VP9 packets there and playback freezes
-/// forever (issue #178). No system libmpv.so.2 is worse than that, and
-/// current distro builds (FFmpeg 9-era) seek these streams correctly — as
-/// does the stack the Linux workflow now bundles. A bundled `libmpv.so.2`
-/// still comes first, though: it ships with this build and is the one it
-/// was tested against. The bundled `.so.1` is only a fallback, for systems
-/// where no libmpv is installed at all.
-#[cfg(target_os = "linux")]
-fn linux_candidates(exe_dir: Option<&std::path::Path>) -> Vec<PathBuf> {
-    // the AppImage carries its own libmpv in usr/lib, next to usr/bin
-    let bundled = |name: &str| {
-        exe_dir
-            .map(|d| d.join("../lib").join(name))
-            .filter(|p| p.is_file())
-    };
-    let [so2, so1, bare] = LIBRARY_NAMES else {
-        unreachable!()
-    };
-    let mut c = Vec::new();
-    if let Some(p) = bundled(so2) {
-        c.push(p);
-    }
-    c.push(PathBuf::from(so2));
-    if let Some(p) = bundled(so1) {
-        c.push(p);
-    }
-    c.push(PathBuf::from(so1));
-    c.push(PathBuf::from(bare));
-    c
-}
-
-/// macOS lookup order for libmpv: the copy inside the .app bundle
+/// Lookup order for libmpv: the copy inside the .app bundle
 /// (Contents/Frameworks), then Homebrew on Apple Silicon and Intel. A bare
 /// name is not enough: dlopen does not search Homebrew's prefix, and a
 /// Finder-launched app has no DYLD paths set.
-#[cfg(target_os = "macos")]
 fn macos_candidates() -> Vec<PathBuf> {
     let mut c = Vec::new();
     if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.to_path_buf())) {
@@ -224,28 +180,7 @@ fn macos_candidates() -> Vec<PathBuf> {
 fn lib() -> Result<&'static (Library, Fns)> {
     static LIB: std::sync::OnceLock<Result<(Library, Fns), String>> = std::sync::OnceLock::new();
     LIB.get_or_init(|| {
-        #[cfg(windows)]
-        unsafe {
-            preload_vulkan_loader();
-        }
-        #[cfg(any(windows, target_os = "linux"))]
-        let exe_dir = std::env::current_exe()
-            .ok()
-            .and_then(|e| e.parent().map(|d| d.to_path_buf()));
-        // Linux fixes the whole order up front, plain names included.
-        #[cfg(target_os = "linux")]
-        let candidates = linux_candidates(exe_dir.as_deref());
-        #[cfg(not(target_os = "linux"))]
-        let mut candidates = Vec::new();
-        #[cfg(windows)]
-        if let Some(d) = &exe_dir {
-            candidates.extend(LIBRARY_NAMES.iter().map(|name| d.join(name)));
-        }
-        #[cfg(windows)]
-        candidates.push(PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/third_party/mpv/libmpv-2.dll")));
-        #[cfg(target_os = "macos")]
-        candidates.extend(macos_candidates());
-        #[cfg(not(target_os = "linux"))]
+        let mut candidates = macos_candidates();
         candidates.extend(LIBRARY_NAMES.iter().map(PathBuf::from));
         open_library(candidates)
     })
@@ -306,123 +241,12 @@ fn open_library(candidates: impl IntoIterator<Item = PathBuf>) -> Result<(Librar
                 }
             }
         }
-        #[cfg(windows)]
-        if first_real_err.is_none() {
-            return Err(MISSING_WINDOWS_MPV.into());
-        }
         Err(first_real_err.unwrap_or(last_err))
     }
 }
 
-#[cfg(all(test, windows))]
-mod windows_loader_tests {
-    use super::{MISSING_WINDOWS_MPV, open_library};
 
-    #[test]
-    fn missing_dll_explains_how_to_open_the_portable_app() {
-        let path = crate::store::data_dir().join("missing-test-engine").join("libmpv-2.dll");
-        let error = open_library([path]).err().expect("missing playback library");
-        assert_eq!(error, MISSING_WINDOWS_MPV);
-    }
 
-    #[test]
-    fn existing_dll_keeps_the_windows_loader_error() {
-        let path = crate::store::data_dir().join("invalid-test-engine.dll");
-        std::fs::write(&path, b"invalid DLL").unwrap();
-        let error = open_library([path.clone()]).err().expect("invalid playback library");
-        assert!(error.contains(&*path.to_string_lossy()));
-        assert!(error.contains("193"), "{error}");
-    }
-}
-
-#[cfg(all(test, target_os = "linux"))]
-mod linux_loader_tests {
-    use super::linux_candidates;
-    use std::path::{Path, PathBuf};
-
-    fn scratch(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("streamtube-mpv-{name}"));
-        let _ = std::fs::remove_dir_all(&d);
-        // "bin" must exist: is_file() follows bin/../lib, and .. needs the real parent
-        std::fs::create_dir_all(d.join("bin")).unwrap();
-        std::fs::create_dir_all(d.join("lib")).unwrap();
-        d
-    }
-
-    fn bundled(dir: &Path, name: &str) {
-        std::fs::write(dir.join("lib").join(name), b"").unwrap();
-    }
-
-    fn pos(candidates: &[PathBuf], name: &str) -> usize {
-        candidates.iter().position(|p| p.file_name().is_some_and(|n| n.to_str() == Some(name)))
-            .unwrap_or_else(|| panic!("{name} missing: {candidates:?}"))
-    }
-
-    /// The 0.7.x AppImage bundles mpv 0.34 / FFmpeg 4.4, whose HLS demuxer
-    /// freezes playback on fMP4 seeks (#178): the system's libmpv.so.2 must
-    /// be tried before that bundled .so.1.
-    #[test]
-    fn system_libmpv2_beats_a_bundled_libmpv1() {
-        let d = scratch("bundled1");
-        bundled(&d, "libmpv.so.1");
-        let c = linux_candidates(Some(&d.join("bin")));
-        assert!(pos(&c, "libmpv.so.2") < pos(&c, "libmpv.so.1"), "{c:?}");
-        // the .so.1 left in the list is the bundled copy, not the system's
-        assert!(c.iter().any(|p| p.ends_with("lib/libmpv.so.1")), "{c:?}");
-        let _ = std::fs::remove_dir_all(&d);
-    }
-
-    #[test]
-    fn a_bundled_libmpv2_still_wins_over_the_system_one() {
-        let d = scratch("bundled2");
-        bundled(&d, "libmpv.so.2");
-        bundled(&d, "libmpv.so.1");
-        let c = linux_candidates(Some(&d.join("bin")));
-        assert!(c[0].ends_with("lib/libmpv.so.2"), "{c:?}");
-        assert!(pos(&c, "libmpv.so.2") < pos(&c, "libmpv.so.1"), "{c:?}");
-        let _ = std::fs::remove_dir_all(&d);
-    }
-
-    #[test]
-    fn without_a_bundled_library_the_plain_names_keep_their_order() {
-        assert_eq!(
-            linux_candidates(None),
-            ["libmpv.so.2", "libmpv.so.1", "libmpv.so"].iter().map(PathBuf::from).collect::<Vec<_>>()
-        );
-    }
-}
-
-/// libmpv-2.dll links against vulkan-1.dll, which Windows only has when the GPU
-/// driver installed it (not with older Intel graphics such as HD 4000, or in
-/// some VMs). Without it libmpv fails to load at all, even though playback here
-/// never uses Vulkan. The app ships the Khronos loader in a sub-folder and loads
-/// it only when the system has none; once a module named vulkan-1.dll is loaded,
-/// Windows uses it to satisfy libmpv's import.
-#[cfg(windows)]
-unsafe fn preload_vulkan_loader() {
-    use std::sync::atomic::{AtomicBool, Ordering};
-    static DONE: AtomicBool = AtomicBool::new(false);
-    if DONE.swap(true, Ordering::SeqCst) {
-        return;
-    }
-    // system copy (System32), never one from the current directory
-    let sys = std::env::var_os("SystemRoot")
-        .map(|r| std::path::PathBuf::from(r).join("System32").join("vulkan-1.dll"))
-        .filter(|p| p.is_file());
-    if sys.is_some() {
-        return;
-    }
-    let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.to_path_buf())) else { return };
-    for p in [dir.join("vulkan").join("vulkan-1.dll"), std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/third_party/vulkan/vulkan-1.dll"))] {
-        if p.is_file() {
-            if let Ok(l) = unsafe { Library::new(&p) } {
-                // stays loaded for the life of the process
-                std::mem::forget(l);
-                return;
-            }
-        }
-    }
-}
 
 pub fn available() -> bool {
     lib().is_ok()
@@ -463,26 +287,6 @@ const OBSERVED: &[(&str, c_int)] = &[
     ("core-idle", MPV_FORMAT_FLAG),
 ];
 
-#[cfg(windows)]
-fn set_playback_awake(playing: bool, video: bool) {
-    const ES_CONTINUOUS: u32 = 0x8000_0000;
-    const ES_SYSTEM_REQUIRED: u32 = 0x0000_0001;
-    const ES_DISPLAY_REQUIRED: u32 = 0x0000_0002;
-
-    #[link(name = "kernel32")]
-    unsafe extern "system" {
-        fn SetThreadExecutionState(flags: u32) -> u32;
-    }
-
-    let mut flags = ES_CONTINUOUS;
-    if playing {
-        flags |= ES_SYSTEM_REQUIRED;
-        if video {
-            flags |= ES_DISPLAY_REQUIRED;
-        }
-    }
-    unsafe { SetThreadExecutionState(flags) };
-}
 
 struct Handle(*mut mpv_handle);
 unsafe impl Send for Handle {}
@@ -580,8 +384,6 @@ impl Mpv {
             let ev_cb = events.clone();
             let t1 = std::thread::Builder::new().name("mpv-events".into()).spawn(move || {
                 let (_, f) = lib().unwrap();
-                #[cfg(windows)]
-                let (mut playing, mut has_video) = (false, false);
                 loop {
                     let e = (f.wait_event)(ev_handle.0, -1.0);
                     if e.is_null() {
@@ -623,18 +425,6 @@ impl Mpv {
                                         _ => None,
                                     }
                                 };
-                                #[cfg(windows)]
-                                match name {
-                                    "core-idle" => {
-                                        playing = matches!(val.as_ref(), Some(PropValue::Flag(false)));
-                                        set_playback_awake(playing, has_video);
-                                    }
-                                    "dwidth" => {
-                                        has_video = matches!(val.as_ref(), Some(PropValue::Double(width)) if *width > 0.0);
-                                        set_playback_awake(playing, has_video);
-                                    }
-                                    _ => {}
-                                }
                                 if let Some(v) = val {
                                     ev_cb(MpvEvent::Prop(name, v));
                                 }
@@ -643,8 +433,6 @@ impl Mpv {
                         _ => {}
                     }
                 }
-                #[cfg(windows)]
-                set_playback_awake(false, false);
             })?;
 
             // render thread

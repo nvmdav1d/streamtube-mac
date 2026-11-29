@@ -1,7 +1,5 @@
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod api;
 mod assets;
-mod display;
 mod downloads;
 mod feed;
 mod i18n;
@@ -10,22 +8,13 @@ mod import;
 mod lan_cast;
 mod links;
 mod locale;
-#[cfg(windows)]
-mod media_controls;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-mod media_session;
-#[cfg(target_os = "macos")]
 mod macos;
-#[cfg(target_os = "macos")]
+mod media_session;
 mod now_playing;
-#[cfg(target_os = "linux")]
-mod mpris;
 mod perf;
 mod player;
 mod recommend;
 mod store;
-#[cfg(windows)]
-mod tray;
 mod ui;
 mod updater;
 
@@ -118,14 +107,12 @@ fn main() {
     // one running app: a second launch (e.g. a clicked streamtube: link) hands over and
     // exits before it opens the database the running one is using
     let arg = std::env::args().nth(1).unwrap_or_default();
-    if !display::relaunched() && links::forward_to_running(&arg) {
+    if links::forward_to_running(&arg) {
         return;
     }
     store::init();
     api::web::sweep_cookie_files();
     perf::mark("store");
-    display::choose();
-    perf::mark("display");
     let incoming = links::listen();
     perf::mark("links");
     let application = gpui_kit::application()
@@ -147,9 +134,6 @@ fn main() {
             player::controller::init(cx);
             perf::mark("player init");
             let opts = WindowOptions {
-                // Without this the Wayland/X11 window has no identity, so docks and
-                // taskbars can't match it to streamtube.desktop (StartupWMClass).
-                app_id: Some("streamtube".into()),
                 window_bounds: Some(saved_window_bounds(cx)),
                 titlebar: Some(TitlebarOptions {
                     title: Some("Stream Tube".into()),
@@ -165,10 +149,6 @@ fn main() {
             };
             gpui_kit::open_window(opts, cx, |window, cx| {
                 ui::apply_theme(Some(window), cx);
-                #[cfg(windows)]
-                media_controls::init(window, cx);
-                #[cfg(target_os = "linux")]
-                mpris::init(cx);
                 let app = cx.new(|cx| ui::app::AppView::new(window, cx));
                 cx.new(|_| ui::app::Shell::new(app))
             })
@@ -179,9 +159,6 @@ fn main() {
                 macos::init(cx, mac_links);
                 now_playing::init(cx);
             }
-            ui::app_icon::apply(cx);
-            links::register_scheme();
-            perf::mark("icon");
             if let Some(mut rx) = incoming {
                 cx.spawn(async move |cx| {
                     use futures::StreamExt;

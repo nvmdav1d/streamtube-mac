@@ -135,30 +135,17 @@ pub fn runtime() -> Runtime {
 fn extra_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     let home = dirs::home_dir();
-    if cfg!(windows) {
-        for var in ["ProgramFiles", "ProgramFiles(x86)"] {
-            if let Some(p) = std::env::var_os(var) {
-                dirs.push(PathBuf::from(p).join("nodejs"));
-            }
-        }
-        if let Some(h) = &home {
-            dirs.push(h.join(".deno").join("bin"));
-            dirs.push(h.join("AppData").join("Local").join("Programs").join("nodejs"));
-            dirs.push(h.join("scoop").join("shims"));
-        }
-    } else {
-        dirs.extend(["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/snap/bin"].map(PathBuf::from));
-        if let Some(h) = &home {
-            dirs.push(h.join(".deno").join("bin"));
-            dirs.push(h.join(".volta").join("bin"));
-            dirs.push(h.join(".local").join("bin"));
-            // nvm keeps one directory per Node version
-            if let Ok(rd) = std::fs::read_dir(h.join(".nvm").join("versions").join("node")) {
-                let mut v: Vec<PathBuf> = rd.flatten().map(|e| e.path().join("bin")).collect();
-                v.sort();
-                v.reverse();
-                dirs.extend(v);
-            }
+    dirs.extend(["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/snap/bin"].map(PathBuf::from));
+    if let Some(h) = &home {
+        dirs.push(h.join(".deno").join("bin"));
+        dirs.push(h.join(".volta").join("bin"));
+        dirs.push(h.join(".local").join("bin"));
+        // nvm keeps one directory per Node version
+        if let Ok(rd) = std::fs::read_dir(h.join(".nvm").join("versions").join("node")) {
+            let mut v: Vec<PathBuf> = rd.flatten().map(|e| e.path().join("bin")).collect();
+            v.sort();
+            v.reverse();
+            dirs.extend(v);
         }
     }
     dirs
@@ -170,10 +157,7 @@ fn find_runtime() -> Option<Runtime> {
     let mut best: Option<Runtime> = None;
     for (kind, exe, min) in [(Kind::Deno, "deno", (2, 3, 0)), (Kind::Node, "node", (22, 0, 0))] {
         for dir in &dirs {
-            let mut path = dir.join(exe);
-            if cfg!(windows) {
-                path.set_extension("exe");
-            }
+            let path = dir.join(exe);
             if !path.is_file() {
                 continue;
             }

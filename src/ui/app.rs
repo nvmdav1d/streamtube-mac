@@ -574,83 +574,6 @@ impl Tab {
 const MAX_TABS: usize = 12;
 const MAX_BACKGROUND_PLAYERS: usize = 2;
 
-#[cfg(all(test, windows))]
-mod tab_playback_smoke {
-    use super::*;
-    use std::cell::RefCell;
-    use std::rc::Rc;
-    use std::time::Duration;
-
-    async fn wait_for_playback(playback: &Entity<Player>, at: f64, cx: &mut AsyncApp) -> anyhow::Result<()> {
-        for _ in 0..100 {
-            let position = cx.update(|cx| playback.read(cx).time);
-            if position > at { return Ok(()); }
-            cx.background_executor().timer(Duration::from_millis(150)).await;
-        }
-        anyhow::bail!("The test video did not reach {at}s");
-    }
-
-    #[::core::prelude::v1::test]
-    #[ignore = "starts native windows and plays public YouTube videos"]
-    fn tabs_keep_playing_and_pip_stays_with_its_tab() {
-        assert!(std::env::var_os("STREAMTUBE_DATA_DIR").is_some(), "use a dedicated test profile");
-        crate::store::init();
-        crate::store::update_settings(|s| {
-            s.independent_tab_playback = true;
-            s.start_page = "history".into();
-            s.volume = 0.;
-            s.sponsorblock = false;
-            s.check_updates = false;
-            s.default_quality = 360;
-        });
-        let result = Rc::new(RefCell::new(Err(anyhow::anyhow!("test did not finish"))));
-        let finished = result.clone();
-        gpui_kit::application().with_assets(crate::assets::Assets).run(move |cx| {
-            gpui_kit::init(cx);
-            crate::ui::apply_theme(None, cx);
-            crate::player::preview::init(cx);
-            crate::player::controller::init(cx);
-            let (window, app) = gpui_kit::open_window(WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(-10000.), px(-10000.)), size(px(720.), px(480.))))),
-                show: true, focus: false, ..Default::default()
-            }, cx, |window, cx| cx.new(|cx| AppView::new(window, cx))).unwrap();
-            let watch = |id: &str| Route::Watch { id: id.to_owned(), playlist: None, start: Some(0.) };
-            window.update(cx, |_, w, cx| app.update(cx, |app, cx| app.go(watch("dQw4w9WgXcQ"), w, cx))).unwrap();
-            let first = player(cx);
-            cx.spawn(async move |cx| {
-                let result = async {
-                    wait_for_playback(&first, 0.5, cx).await?;
-                    let (first_time, second) = cx.update(|cx| {
-                        let first_time = first.read(cx).time;
-                        window.update(cx, |_, w, cx| app.update(cx, |app, cx| app.new_tab(watch("9bZkp7q19f0"), true, w, cx))).unwrap();
-                        (first_time, player(cx))
-                    });
-                    wait_for_playback(&second, 0.5, cx).await?;
-                    wait_for_playback(&first, first_time + 0.5, cx).await?;
-                    cx.update(|cx| anyhow::Result::<()>::Ok({
-                        anyhow::ensure!(first != second, "tabs reused one player");
-                        anyhow::ensure!(first.read(cx).mpv().and_then(|p| p.get_string("vid")).as_deref() == Some("no"), "background player still decodes video");
-                        window.update(cx, |_, w, cx| app.update(cx, |app, cx| app.switch_tab(0, w, cx)))?;
-                        crate::ui::pip::open(cx);
-                        window.update(cx, |_, w, cx| app.update(cx, |app, cx| app.switch_tab(1, w, cx)))?;
-                        anyhow::ensure!(crate::ui::pip::owner(cx).as_ref() == Some(&first), "PiP switched to the active tab");
-                        window.update(cx, |_, w, cx| app.update(cx, |app, cx| {
-                            app.new_tab(watch("dQw4w9WgXcQ"), true, w, cx);
-                            app.new_tab(watch("9bZkp7q19f0"), true, w, cx);
-                        }))?;
-                        let engines = tab_players(cx).iter().filter(|p| p.read(cx).has_engine()).count();
-                        anyhow::ensure!(engines == 3, "expected three live players, got {engines}");
-                        anyhow::ensure!(!second.read(cx).has_engine(), "old background player was not released");
-                    }))?;
-                    Ok(())
-                }.await;
-                let _ = cx.update(|cx| { *finished.borrow_mut() = result; cx.quit(); });
-            }).detach();
-        });
-        result.borrow_mut().as_mut().unwrap();
-    }
-}
-
 #[derive(Clone)]
 struct SidebarData {
     key: u64,
@@ -691,28 +614,9 @@ fn control_rect(area: WindowControlArea) -> impl IntoElement {
     .size_full()
 }
 
+/// macOS draws its own traffic lights and drag region, so nothing is added over the top bar.
 fn control_overlays() -> Vec<AnyElement> {
-    if !cfg!(windows) {
-        return Vec::new();
-    }
-    CONTROL_RECTS.with(|r| {
-        let mut r = r.borrow_mut();
-        r.1 = r.0.clone();
-        r.1.iter()
-            .enumerate()
-            .map(|(i, (area, b))| {
-                div()
-                    .id(("win-area", i))
-                    .absolute()
-                    .left(b.origin.x)
-                    .top(b.origin.y)
-                    .w(b.size.width)
-                    .h(b.size.height)
-                    .window_control_area(*area)
-                    .into_any_element()
-            })
-            .collect()
-    })
+    Vec::new()
 }
 
 /// The window's root. GPUI renders the root view on every frame it draws, and a
@@ -731,7 +635,6 @@ impl Shell {
 
 impl Render for Shell {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        crate::display::mark_drawn();
         let a = self.app.read(cx);
         let music = super::music::state(cx);
         // music mode's "Now playing" shows the cover art unless the video is asked
@@ -841,7 +744,6 @@ impl AppView {
     }
 
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        crate::idle_inhibit::set_main_window(cx, window);
         cx.set_global(AppHandle(cx.entity().downgrade()));
         cx.set_global(UiState { sidebar_open: true, ..Default::default() });
         cx.set_global(OpenMenu::default());
@@ -956,9 +858,6 @@ impl AppView {
         }));
         window.on_window_should_close(cx, |window, _| {
             crate::save_window_bounds(window);
-            if hide_to_tray(window) {
-                return false;
-            }
             true
         });
         let mini_view = cx.new(|cx| PlayerView::new(p.clone(), true, cx));
@@ -2650,7 +2549,6 @@ impl AppView {
         let suggestions = if self.show_suggestions { self.all_suggestions() } else { Vec::new() };
         let hist: std::collections::HashSet<String> = self.history_suggestions.iter().cloned().collect();
         let sel = self.sel_suggestion;
-        let maximized = window.is_maximized();
         let bar = div()
             .id("topbar")
             .flex()
@@ -2741,7 +2639,6 @@ impl AppView {
                             deferred(
                                 div()
                                     .id("suggestions")
-                                    .when(cfg!(target_os = "linux"), |d| d.occlude())
                                     .absolute()
                                     .top(px(44.))
                                     .left_0()
@@ -2801,11 +2698,8 @@ impl AppView {
                     .child(self.render_dl_button(cx))
                     .child(icon_button("settings", "settings", cx).on_click(cx.listener(|this, _, window, cx| this.go(Route::Settings, window, cx))))
                     .child(self.account_button(cx))
-                    .child(drag_gap("drag-c").w_3())
-                    .child(window_controls(maximized, cx)),
+                    .child(drag_gap("drag-c").w_3()),
             );
-        #[cfg(target_os = "linux")]
-        let bar = super::topbar_drag::wrap(bar, self.search.clone(), window, cx);
         bar
     }
 
@@ -3338,7 +3232,6 @@ impl AppView {
             let cut: String = notes.chars().take(1400).collect();
             notes = cut.rsplit_once('\n').map(|(a, _)| a.to_string()).unwrap_or(cut) + "\n\n…";
         }
-        let has_installer = cfg!(windows) && rel.asset.is_some();
         let size = rel.asset.as_ref().map(|a| a.size).filter(|s| *s > 0).map(|s| format!("{:.0} MB", s as f64 / 1_048_576.0));
         let version = rel.name.trim_start_matches("Stream Tube").trim().trim_start_matches('v').to_string();
         let accent = crate::ui::app_icon::icon_accent(store::settings_snapshot().accent);
@@ -3498,12 +3391,10 @@ impl AppView {
                         .active(|s| s.opacity(0.8))
                         .text_color(white())
                         .font_weight(FontWeight::SEMIBOLD)
-                        .child(icon(if has_installer { "download" } else { "external-link" }).size_4().text_color(white()))
-                        .child(if has_installer { t("Update now") } else { t("Download") })
+                        .child(icon("external-link").size_4().text_color(white()))
+                        .child(t("Download"))
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            if !has_installer {
-                                this.dialog = None;
-                            }
+                            this.dialog = None;
                             crate::updater::install(cx);
                             cx.notify();
                         })),
@@ -3968,28 +3859,6 @@ impl Render for AppView {
     }
 }
 
-/// Maximizes, or restores a maximized window.
-pub fn toggle_maximize(window: &mut Window) {
-    if cfg!(target_os = "linux") || !window.is_maximized() {
-        window.zoom_window();
-        return;
-    }
-    #[cfg(windows)]
-    {
-        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-        #[link(name = "user32")]
-        unsafe extern "system" {
-            fn ShowWindowAsync(hwnd: isize, cmd: i32) -> i32;
-        }
-        if let Ok(h) = HasWindowHandle::window_handle(&*window) {
-            if let RawWindowHandle::Win32(w) = h.as_raw() {
-                const SW_RESTORE: i32 = 9;
-                unsafe { ShowWindowAsync(w.hwnd.get(), SW_RESTORE) };
-            }
-        }
-    }
-}
-
 /// Release notes without their "Download" section (the app installs the update itself).
 fn strip_download_section(notes: &str) -> String {
     let mut out = Vec::new();
@@ -4005,105 +3874,21 @@ fn strip_download_section(notes: &str) -> String {
     out.join("\n").trim().to_string()
 }
 
-fn hide_to_tray(window: &Window) -> bool {
-    #[cfg(windows)]
-    { crate::tray::hide(window) }
-    #[cfg(not(windows))]
-    { let _ = window; false }
-}
-
 /// Brings a minimized window back (leaves maximized/normal windows as they are).
 pub fn restore_window(window: &mut Window) {
-    #[cfg(windows)]
-    if crate::tray::restore(window) {
-        return;
-    }
     if !window_minimized(window) {
         return;
-    }
-    #[cfg(windows)]
-    {
-        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-        #[link(name = "user32")]
-        unsafe extern "system" {
-            fn ShowWindowAsync(hwnd: isize, cmd: i32) -> i32;
-        }
-        if let Ok(h) = HasWindowHandle::window_handle(&*window) {
-            if let RawWindowHandle::Win32(w) = h.as_raw() {
-                const SW_RESTORE: i32 = 9;
-                unsafe { ShowWindowAsync(w.hwnd.get(), SW_RESTORE) };
-            }
-        }
     }
 }
 
 /// Empty top-bar space that moves the window (with snap and double-click maximize).
 fn drag_gap(id: &'static str) -> Stateful<Div> {
-    let gap = div()
+    div()
         .id(id)
         .relative()
         .h(px(56.))
         .window_control_area(WindowControlArea::Drag)
-        .child(control_rect(WindowControlArea::Drag));
-    #[cfg(target_os = "linux")]
-    let gap = gap.on_mouse_down(MouseButton::Left, |event, window, cx| {
-        if event.click_count == 2 {
-            toggle_maximize(window);
-            cx.stop_propagation();
-        }
-    });
-    gap
-}
-
-/// Minimize / maximize / close, drawn in the top bar. The OS handles the clicks
-/// (WindowControlArea), so Snap Layouts on the maximize button work as usual.
-fn window_controls(maximized: bool, cx: &App) -> impl IntoElement {
-    let p = pal(cx);
-    let btn = |id: &'static str, icon_name: &'static str, area: WindowControlArea, close: bool| {
-        div()
-            .id(id)
-            .flex()
-            .flex_none()
-            .items_center()
-            .justify_center()
-            .w(px(46.))
-            .h(px(56.))
-            .relative()
-            .text_color(p.text)
-            .window_control_area(area)
-            .child(control_rect(area))
-            .when(close, |d| d.hover(|s| s.bg(rgb(0xc42b1c)).text_color(white())))
-            .when(!close, move |d| d.hover(move |s| s.bg(p.hover)))
-            .child(icon(icon_name).size_4().text_color(p.text))
-            // Handle the click ourselves too: Windows only routes it to the caption button
-            // when its hit test caught up with the cursor, which isn't always the case.
-            // Stopping propagation keeps Windows from acting on it a second time.
-            .on_click(move |_, window, cx| {
-                cx.stop_propagation();
-                match area {
-                    WindowControlArea::Min => {
-                        if !hide_to_tray(window) {
-                            window.minimize_window();
-                        }
-                    }
-                    WindowControlArea::Max => toggle_maximize(window),
-                    WindowControlArea::Close => {
-                        crate::save_window_bounds(window);
-                        if !hide_to_tray(window) {
-                            window.remove_window();
-                        }
-                    }
-                    WindowControlArea::Drag => {}
-                }
-            })
-    };
-    div()
-        .flex()
-        .h_full()
-        .self_start()
-        .child(btn("win-min", "minus", WindowControlArea::Min, false))
-        .child(btn("win-max", if maximized { "copy" } else { "square" }, WindowControlArea::Max, false))
-        .child(btn("win-close", "x", WindowControlArea::Close, true))
+        .child(control_rect(WindowControlArea::Drag))
 }
 
 fn build_page(route: &Route, window: &mut Window, cx: &mut App) -> AnyView {
@@ -4138,49 +3923,11 @@ pub fn reveal_in_folder(path: &str, cx: &mut App) {
         let _ = open::that(path);
         return;
     }
-    #[cfg(windows)]
-    {
-        // SHOpenFolderAndSelectItems can block and run its own message loop (it shows
-        // an error dialog when Explorer can't open the folder). That must not happen on
-        // GPUI's thread, so it runs on its own thread with its own COM apartment.
-        let path = path.to_path_buf();
-        let _ = std::thread::Builder::new().name("reveal-in-folder".into()).spawn(move || {
-            if !select_in_explorer(&path) {
-                if let Some(folder) = path.parent() {
-                    let _ = open::that(folder);
-                }
-            }
-        });
-    }
-    #[cfg(not(windows))]
     if let Some(folder) = path.parent() {
         let _ = open::that(folder);
     }
 }
 
-#[cfg(windows)]
-fn select_in_explorer(path: &std::path::Path) -> bool {
-    use std::os::windows::ffi::OsStrExt;
-    use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
-    use windows::Win32::UI::Shell::{ILCreateFromPathW, ILFree, SHOpenFolderAndSelectItems};
-    use windows::core::PCWSTR;
-
-    let Ok(path) = std::path::absolute(path) else { return false };
-    let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
-    unsafe {
-        let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
-        let item = ILCreateFromPathW(PCWSTR(wide.as_ptr()));
-        let ok = !item.is_null() && {
-            let result = SHOpenFolderAndSelectItems(item, None, 0);
-            ILFree(Some(item));
-            result.is_ok()
-        };
-        if com {
-            CoUninitialize();
-        }
-        ok
-    }
-}
 
 /// Redraws every built page (current, back and forward history). Pages are cached
 /// views, so a settings change (density, corners, columns, accent...) only shows
@@ -4203,24 +3950,6 @@ pub fn refresh_all_pages(cx: &mut App) {
 
 /// True when the window is minimized (iconic). Elsewhere a hidden window counts as minimized.
 fn window_minimized(window: &Window) -> bool {
-    #[cfg(windows)]
-    {
-        if crate::tray::is_hidden(window) {
-            return true;
-        }
-        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-        #[link(name = "user32")]
-        unsafe extern "system" {
-            fn IsIconic(hwnd: isize) -> i32;
-        }
-        if let Ok(h) = HasWindowHandle::window_handle(window) {
-            if let RawWindowHandle::Win32(w) = h.as_raw() {
-                return unsafe { IsIconic(w.hwnd.get()) } != 0;
-            }
-        }
-        false
-    }
-    #[cfg(not(windows))]
     {
         let _ = window;
         true

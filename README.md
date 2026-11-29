@@ -2,17 +2,17 @@
   <img src="assets/logo.png" alt="Stream Tube" width="120">
 </p>
 
-<h1 align="center">Stream Tube</h1>
+<h1 align="center">Stream Tube for macOS</h1>
 
 <p align="center">
-  A native YouTube client for Windows and Linux, written in Rust.<br>
+  A native YouTube client for Apple Silicon Macs, written in Rust.<br>
   No browser, no ads, no tracking. SponsorBlock, DeArrow and Return YouTube Dislike built in.
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-0078D6" alt="Windows and Linux">
-  <img src="https://img.shields.io/github/v/release/Avaneesh-Inamdar/Stream-Tube-Desktop?include_prereleases&sort=semver&label=release" alt="Latest release">
-  <a href="https://github.com/Avaneesh-Inamdar/Stream-Tube-Desktop/releases"><img src="https://img.shields.io/github/downloads/Avaneesh-Inamdar/Stream-Tube-Desktop/total?label=downloads&color=FF0033&cacheSeconds=3600" alt="Total downloads"></a>
+  <img src="https://img.shields.io/badge/platform-macOS%2027%20%7C%20Apple%20Silicon-000000?logo=apple" alt="macOS, Apple Silicon">
+  <a href="https://github.com/nvmdav1d/streamtube-mac/releases"><img src="https://img.shields.io/github/v/release/nvmdav1d/streamtube-mac?include_prereleases&sort=semver&label=release" alt="Latest release"></a>
+  <a href="https://github.com/nvmdav1d/streamtube-mac/releases"><img src="https://img.shields.io/github/downloads/nvmdav1d/streamtube-mac/total?label=downloads&color=FF0033&cacheSeconds=3600" alt="Total downloads"></a>
   <img src="https://img.shields.io/badge/built%20with-Rust-B7410E" alt="Rust">
   <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license">
 </p>
@@ -23,27 +23,22 @@
 
 ## Why
 
-I wanted YouTube on my desktop without keeping a browser tab open, and without the
-ads, autoplaying junk and sponsor reads. The existing options were either Electron
-apps or web frontends that break every other week.
-Stream Tube is a single native app: the UI is drawn on the GPU with
-[GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui), and video
-goes through libmpv, so it starts fast and scrolls smoothly even with big feeds.
+YouTube on your Mac without a browser tab, and without the ads, autoplaying junk and
+sponsor reads. Stream Tube is a single native app: the interface is drawn on the GPU with
+[GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui) through Metal, and video
+goes through libmpv with VideoToolbox hardware decoding, so it starts fast and scrolls
+smoothly even with big feeds.
 
-## macOS (Apple Silicon)
+## Made for the Mac
 
-This copy builds and runs natively on Apple Silicon Macs (macOS 27+), drawn with Metal through GPUI.
-It adds a menu bar, Now Playing and media keys, display-sleep prevention while a video plays,
-`streamtube://` links, and a Dock menu. Downloads prefer H.264 + AAC in an `.mp4`, which Adobe apps import.
-
-```bash
-packaging/macos/build-app.sh --dmg   # needs Rust (stable) and `brew install mpv yt-dlp ffmpeg`
-```
-
-The app is built into `~/Applications/Stream Tube.app` and bundles libmpv. yt-dlp and ffmpeg are
-found through Homebrew. It is ad-hoc signed; set `CODESIGN_IDENTITY` to a Developer ID to sign it for real.
-
-This macOS version is a fork of [Stream Tube](https://github.com/Avaneesh-Inamdar/Stream-Tube-Desktop) (MIT, see `LICENSE`).
+- Built for **Apple Silicon** (arm64) and **macOS 27**: no Rosetta, no Electron
+- A real menu bar (About, Settings ⌘, Hide ⌘H, Quit ⌘Q, Edit and Window menus) and a Dock menu with Play / Pause, Next and Previous
+- **Now Playing** in Control Center and on the lock screen, with the video's cover, plus the keyboard's play, pause and skip keys
+- The display stays awake while a video plays
+- `streamtube://open?url=<YouTube link>` links open the app, and the [userscript](userscript/stream-tube.user.js) adds an *Open in Stream Tube* button to youtube.com
+- Downloads come out as an `.mp4` with **H.264 video and AAC audio**, which Final Cut, Premiere and After Effects can import
+- A floating picture-in-picture window that stays above other apps, including full-screen ones, on every Space
+- The red close button quits the app, like ⌘Q
 
 ## What it does
 
@@ -59,7 +54,7 @@ This macOS version is a fork of [Stream Tube](https://github.com/Avaneesh-Inamda
 - A personal Home without an account: "For you" recommends videos related to what you've watched and searched in the app, mixed with new uploads from your subscriptions. Signed in, Home is your own YouTube Home feed
 - A *Recently uploaded* chip on Home, like youtube.com's: videos from your Home feed and subscriptions uploaded in the last two weeks, newest first
 - Hover a video title in a grid or list to read the full title
-- Ctrl+click a link or middle-click a video to open it in a background tab. A video's menu also has *Open in new tab*. Switch with Ctrl+Tab, Ctrl+1…9 or a click. Ctrl+T opens a new tab. Ctrl+W or a middle click on the tab closes it.
+- ⌘-click a link or middle-click a video to open it in a background tab. A video's menu also has *Open in new tab*. Switch with ⌃Tab, ⌘1…9 or a click. ⌘T opens a new tab. ⌘W or a middle click on the tab closes it.
 - Videos made for kids (YouTube Kids) play and download like any other video
 - Old video annotations are back: notes, speech bubbles and clickable links from YouTube's annotation archive, drawn over the video where they used to be (turn them off in *Settings → Player* or from the player's gear menu)
 - Arabic, Hebrew and other right-to-left text is shown in the right order
@@ -72,10 +67,9 @@ This macOS version is a fork of [Stream Tube](https://github.com/Avaneesh-Inamda
 - Turn on *Original video titles* in Settings to show the creator's title when opening a video.
 - Hover over the video to step through available resolutions or adjust playback speed in 0.5× increments. Click the speed to reset it to 1×.
 - The picture-in-picture button opens the draggable in-app miniplayer or a floating window above other apps. Choose the mode in *Settings → Player*. Theater mode and fullscreen are also available, and the app remembers your theater setting.
-- Keeps playing when minimized, or pauses and resumes when you come back. On Windows, active video playback keeps the display awake.
-- Windows media controls can pause playback, resume it and move through the video queue.
+- Keeps playing when minimized, or pauses and resumes when you come back. Playing a video keeps the display awake.
+- The Mac's media keys and Control Center show what's playing, with its cover, and can pause, resume, seek and move through the video queue.
 - Music: signed in, *Explore → Music* shows YouTube's music picks for your account, and each song plays on as its mix. Music mode, offered when a mix starts or from the player's note button, works like YouTube Music: a player bar along the bottom of every page and a *Now playing* view with the cover art or the video beside what plays next.
-- On Windows, *Settings → General → Minimize to tray* keeps Stream Tube in the notification area when you minimize or close the window. Use the tray icon to reopen or quit the app.
 - Start *Cast over LAN* in Settings and open the temporary link on a phone on the same trusted network. If the desktop has more than one local address, choose the one on your phone's network. Paste a YouTube video link to play it on the desktop.
 - Turn on *Independent tab playback* and restart Stream Tube to play up to three tabs at once. Each tab keeps its own queue. Background tabs play audio, and a tab with a floating picture-in-picture window keeps showing video there.
 - Live streams with live chat (Top chat or every message), and chatting when signed in
@@ -89,7 +83,7 @@ This macOS version is a fork of [Stream Tube](https://github.com/Avaneesh-Inamda
 - Step one frame at a time with `,` or `.` while paused, or with Previous frame and Next frame in the player's right-click menu
 - Comments sorted by Top, Timed or Newest. *Timed* works like youtube.com: comments that mention a moment of the video appear as playback reaches it
 - Comments show animated GIFs, stickers and channel emojis, and replies are drawn as threads, with answers to a reply nested under it. Long comments and channel descriptions are shortened with *Read more* / *Show more*
-- Keyboard shortcuts for playback, seek, volume, captions, fullscreen, theater, picture-in-picture and the queue. Z changes the aspect ratio and Ctrl+←/→ changes chapters. Playback letter keys also work with the Russian layout.
+- Keyboard shortcuts for playback, seek, volume, captions, fullscreen, theater, picture-in-picture and the queue. Z changes the aspect ratio and ⌘←/→ changes chapters. Playback letter keys also work with the Russian layout.
 - Arrow keys briefly show the volume or the number of seconds skipped over the video
 - "Open in external player" with no setup: it uses VLC or mpv if one is installed, otherwise your default video player, and continues from where you were
 - Right-click the video for loop, copy link (optionally at the current time), screenshot and **Stats for nerds**: resolution, codecs, dropped frames, hardware decoding, bitrate, buffer health and connection speed, updated live (also *Shift+I*)
@@ -120,10 +114,10 @@ This macOS version is a fork of [Stream Tube](https://github.com/Avaneesh-Inamda
 - Import from YouTube Takeout, NewPipe, FreeTube or OPML. Export to NewPipe JSON, YouTube CSV, OPML or a full backup
 
 **Downloads**
-- Download video or audio in any quality through yt-dlp, with SponsorBlock chapters, from a download manager with progress
+- Download video or audio in any quality through yt-dlp, as an `.mp4` with H.264 video and AAC audio, with SponsorBlock chapters, from a download manager with progress
 - Save a transcript as plain text (.txt) or timestamped subtitles (.srt) from the Download menu. A single caption track downloads immediately. If several tracks are available, choose the language; automatically generated tracks are labeled in the picker.
 - Without yt-dlp it falls back to the built-in downloader (360p/720p or audio)
-- yt-dlp and FFmpeg can be fetched from inside the app, on Windows and Linux (*Settings → Downloads*), with a progress bar, so nothing has to be installed by hand
+- yt-dlp can be fetched from inside the app (*Settings → Downloads*), with a progress bar. FFmpeg comes from Homebrew (`brew install ffmpeg`)
 
 **Open from the browser**
 - The [Stream Tube userscript](userscript/stream-tube.user.js) adds an *Open in Stream Tube* button to youtube.com (or press Alt+S). The video continues in the app from where you were. Install it with Tampermonkey or Violentmonkey; it can also send every video to the app by itself
@@ -131,12 +125,11 @@ This macOS version is a fork of [Stream Tube](https://github.com/Avaneesh-Inamda
 
 **Network**
 - A proxy setting (HTTP or SOCKS) that covers browsing, playback, thumbnails, downloads and sign-in
-- On Linux, a choice of Wayland or X11, with an automatic switch to X11 if a Wayland window never shows up (ChromeOS)
 - IPv4-only mode applies to new requests as soon as you change it. You can also choose a playback client (TV, visionOS, Android VR or yt-dlp).
 
 **Looks the way you like**
-- Dark, light or follow Windows
-- Seven accent colours used across the app, and the app icon changes colour to match, on the taskbar and on your desktop shortcuts too
+- Dark, light or follow macOS
+- Seven accent colours used across the app
 - Interface scaling, density, thumbnail corner style, grid columns, start page, language and region
 - English, Azerbaijani, French, German, Japanese, Kazakh, Russian, Turkish, Ukrainian, Simplified Chinese and Traditional Chinese in *Settings → General → App language*. YouTube has a separate language setting.
 - Smooth page, dialog and menu transitions, and mouse-wheel scrolling that glides instead of jumping
@@ -171,123 +164,42 @@ This macOS version is a fork of [Stream Tube](https://github.com/Avaneesh-Inamda
 
 ## Install
 
-Get the latest build from the [Releases page](https://github.com/Avaneesh-Inamdar/Stream-Tube-Desktop/releases).
-This is an early alpha, so expect rough edges.
-
-**Windows 10/11 (64-bit)**: run `StreamTube-<version>-setup.exe`. It installs for
-your user only, so no administrator prompt, and the app updates itself when a new
-release comes out (*Settings → About*).
-To run it without installing, choose *Extract All* on
-`StreamTube-<version>-windows-x64.zip`, then open `streamtube.exe` in the extracted
-folder with `libmpv-2.dll` beside it. It doesn't need the Visual C++ runtime.
-After you extract a build with portable update support, use *Settings → About*
-for future updates. Stream Tube replaces the app files in that folder and
-restarts with the same settings and history.
-Older PCs whose graphics driver has no Vulkan support (for example Intel HD 4000)
-work too: the app carries its own Vulkan loader for libmpv and uses it only when
-Windows doesn't have one.
-
-**Debian, Ubuntu, Mint**: install the `.deb`. This also installs libmpv:
+1. Download `StreamTube-<version>-arm64.dmg` from the [Releases page](https://github.com/nvmdav1d/streamtube-mac/releases) and drag **Stream Tube** to Applications.
+2. The app is only ad-hoc signed, so macOS blocks it the first time. Right-click it, choose **Open**, then **Open** again.
+3. Downloads need yt-dlp and FFmpeg:
 
 ```sh
-sudo apt install ./streamtube_1.0.2_amd64.deb
+brew install yt-dlp ffmpeg
 ```
 
-**Fedora, openSUSE**: install the `.rpm`:
-
-```sh
-sudo dnf install ./streamtube-1.0.2.x86_64.rpm
-```
-
-**Any Linux (x86_64), nothing to install**: download the AppImage, make it executable
-and run it. libmpv is inside, so video plays without installing anything else:
-
-```sh
-chmod +x StreamTube-1.0.2-x86_64.AppImage
-./StreamTube-1.0.2-x86_64.AppImage
-```
-
-**Other Linux (x86_64), installed for your user**: unpack `StreamTube-<version>-linux-x86_64.tar.gz` and run
-`./install.sh`. It puts the app in `~/.local/bin` and adds a menu entry.
-Video plays through libmpv, so install it if you don't have it:
-
-```sh
-sudo apt install libmpv2      # Debian 12+, Ubuntu 24.04+ (Ubuntu 22.04: libmpv1)
-sudo dnf install mpv-libs     # Fedora
-sudo pacman -S mpv            # Arch
-```
-
-**macOS (Apple Silicon), unofficial.** Releases may include a
-`StreamTube-<version>-macos-arm64-UNOFFICIAL.zip`. It is built from the
-[`community/macos-apple-silicon`](https://github.com/Avaneesh-Inamdar/Stream-Tube-Desktop/tree/community/macos-apple-silicon)
-branch, contributed by [William Wessex](https://github.com/wwessex). I don't have a
-Mac, so keeping that branch up to date and packaging it is done with the help of AI.
-It is **not tested on a real Mac by the maintainer** and isn't supported: use it at
-your own risk.
-It needs `brew install mpv`, and since it isn't notarised, macOS will warn before
-opening it.
-
-Downloads above 360p need yt-dlp and FFmpeg. The app offers to fetch both the first
-time you need them, on Windows and Linux, or get them any time from *Settings → Downloads*.
-You can also install them with your package manager instead.
-
-### Verifying a download
-
-Every file on a release is built by the public [Release workflow](.github/workflows/release.yml)
-on GitHub's runners. Each release lists the files' SHA-256 checksums in `SHA256SUMS.txt`,
-and each file has a signed build provenance attestation that ties it to the workflow
-run that built it. With the [GitHub CLI](https://cli.github.com):
-
-```sh
-gh attestation verify StreamTube-1.0.2-setup.exe --repo Avaneesh-Inamdar/Stream-Tube-Desktop
-```
-
-Check a download against those before running it. The in-app updater also checks
-the installer's SHA-256 before running it.
+libmpv is inside the app. Watching needs nothing else.
 
 ## Building
 
-You need:
+You need Apple Silicon, macOS 27, the Xcode command line tools, [Rust](https://rustup.rs) (stable, 1.85 or newer) and Homebrew's libmpv:
 
-- **Rust 1.85 or newer** (the crate uses the 2024 edition). Get it from [rustup.rs](https://rustup.rs).
-- **libmpv** — download a `mpv-dev-x86_64` archive from
-  [shinchiro's mpv builds](https://github.com/shinchiro/mpv-winbuild-cmake/releases)
-  and put `libmpv-2.dll` in `third_party/mpv/`. It isn't in the repo because it's over 100 MB.
-- **yt-dlp** (optional, recommended) — on your `PATH`, or point to it in
-  *Settings → Backend & network*. It's used for downloads and as a fallback when
-  the built-in extractor can't get a stream.
-
-Then:
-
-```powershell
-git clone https://github.com/Avaneesh-Inamdar/Stream-Tube-Desktop.git
-cd Stream-Tube-Desktop
-cargo build --release
+```sh
+brew install mpv yt-dlp ffmpeg
+git clone https://github.com/nvmdav1d/streamtube-mac.git
+cd streamtube-mac
+cargo build --release          # the bare binary: target/release/streamtube
+packaging/macos/build-app.sh   # ~/Applications/Stream Tube.app, with libmpv bundled
+packaging/macos/build-app.sh --dmg   # also StreamTube-<version>-arm64.dmg
 ```
 
-The executable ends up at `target\release\streamtube.exe`. To run it somewhere
-else, copy `libmpv-2.dll` next to it.
+The app is built in `~/Applications`, not in the project folder, because iCloud-managed folders such as
+`~/Documents` add file attributes that break code signing. Set `CODESIGN_IDENTITY` to a Developer ID
+certificate to sign it for real; without one it is ad-hoc signed.
 
-To build the installer, install [Inno Setup 6](https://jrsoftware.org/isinfo.php) and run:
-
-```powershell
-ISCC.exe /DAppVersion=1.0.2 installer\streamtube.iss
-```
-
-It lands in `dist\`. On Linux, install the packages listed in
-[`.github/workflows/linux.yml`](.github/workflows/linux.yml) and run `cargo build --release`.
+Run the tests with `cargo test --release`.
 
 ## Where things are stored
 
-History and subscriptions go in `%APPDATA%\StreamTube\streamtube.db` on
-Windows and `~/.local/share/StreamTube/streamtube.db` on Linux. Settings (content
-filters, SponsorBlock choices and everything else) are kept in `settings.json` in the
-same folder, so they survive updates and signing out. If the database is ever
-damaged, it is rebuilt from what can still be read at the next start, and the
-damaged file is kept beside it. Set `STREAMTUBE_DATA_DIR` to keep everything
-somewhere else (for example a portable copy).
-If you used the app back when it was called Ferrotube, your old data is moved
-over automatically on first launch.
+History and subscriptions go in `~/Library/Application Support/StreamTube/streamtube.db`. Settings (content
+filters, SponsorBlock choices and everything else) are kept in `settings.json` in the same folder, so they
+survive updates and signing out. If the database is ever damaged, it is rebuilt from what can still be read
+at the next start, and the damaged file is kept beside it. Set `STREAMTUBE_DATA_DIR` to keep everything
+somewhere else.
 
 ## Project layout
 
@@ -296,23 +208,31 @@ src/
   api/       Innertube client, stream extraction, sign-in, SponsorBlock/DeArrow/RYD
   player/    libmpv binding, playback controller, player UI, local stream proxy
   ui/        app shell, pages (home, watch, shorts, settings, ...), cards, PiP window
+  macos.rs        menu bar, Dock menu, streamtube: links
+  now_playing.rs  Control Center and media keys
   feed.rs    local subscription feed
   import.rs  Takeout / NewPipe / FreeTube / OPML import
   store.rs   SQLite storage
+packaging/macos/  .app and .dmg build, Info.plist, entitlements
+vendor/gpui-pre-macos/  GPUI's macOS backend, patched to build on stable Rust
 ```
 
 ## Known issues
 
 - YouTube sometimes answers with "Sign in to confirm you're not a bot". Signing in
-  inside the app avoids it; otherwise updating yt-dlp usually fixes it.
-- Windows is the main platform. The Linux build is new and less tested; macOS isn't built yet.
+  inside the app avoids it; otherwise updating yt-dlp (`brew upgrade yt-dlp`) usually fixes it.
+- Video frames are drawn by libmpv's software renderer (hardware-decoded with VideoToolbox, then
+  copied), so 4K at 60 fps uses more CPU than a pure-GPU path would.
+- Not notarized, so other Macs show the Gatekeeper warning on first launch.
 
 ## Contributing
 
-Pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for how to build,
-what makes a PR easy to merge, and what won't be accepted.
+Pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Credits
+
+This is a macOS fork of [Stream Tube](https://github.com/Avaneesh-Inamdar/Stream-Tube-Desktop) by
+Avaneesh Inamdar and its contributors (MIT).
 
 Stream Tube leans on a lot of other people's work:
 [mpv](https://mpv.io), [yt-dlp](https://github.com/yt-dlp/yt-dlp),
@@ -320,9 +240,6 @@ Stream Tube leans on a lot of other people's work:
 [Return YouTube Dislike](https://returnyoutubedislike.com),
 [GPUI](https://www.gpui.rs), [FFmpeg](https://ffmpeg.org) and the annotation archive saved by
 [Archive Team](https://wiki.archiveteam.org/index.php/YouTube/Annotations).
-
-Thanks also to everyone who has sent fixes and features; each release's notes name
-who did what, and the full list is on the [contributors page](https://github.com/Avaneesh-Inamdar/Stream-Tube-Desktop/graphs/contributors).
 
 It's an independent project and isn't affiliated with or endorsed by YouTube or Google.
 

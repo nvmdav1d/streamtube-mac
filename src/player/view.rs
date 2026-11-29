@@ -220,17 +220,11 @@ impl PlayerView {
 }
 
 /// Hides the mouse pointer until it moves again. GPUI has no public call for
-/// this, so it's per platform; Linux keeps the pointer for now.
+/// this, so it's per platform.
 fn hide_pointer_until_moved() {
     #[cfg(target_os = "macos")]
     unsafe {
         let _: () = objc2::msg_send![objc2::class!(NSCursor), setHiddenUntilMouseMoves: true];
-    }
-    // GPUI's Windows backend sets the pointer again on the next WM_SETCURSOR,
-    // which comes with the next mouse move (its own keyboard hide works the same way)
-    #[cfg(target_os = "windows")]
-    unsafe {
-        windows::Win32::UI::WindowsAndMessaging::SetCursor(None);
     }
 }
 

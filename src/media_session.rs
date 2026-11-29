@@ -1,4 +1,4 @@
-//! What the system media controls show and send, for Linux MPRIS (`mpris`):
+//! What the system media controls show and send, for macOS Now Playing (`now_playing`):
 //! a snapshot of the active player, the commands sent back, and following the
 //! active player tab.
 use crate::player::controller::{Player, PlayerHandle, player};
@@ -16,19 +16,10 @@ pub(crate) enum Command {
     Play,
     Pause,
     Toggle,
-    /// Only MPRIS sends it; macOS has no stop key.
-    #[cfg_attr(target_os = "macos", allow(dead_code))]
-    Stop,
     Next,
     Previous,
     /// To a position in seconds.
     Seek(f64),
-    /// By an offset in seconds.
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-    SeekBy(f64),
-    /// Bring the window to the front.
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-    Raise,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -153,30 +144,22 @@ pub(crate) fn apply(command: Command, cx: &mut App) {
     if player(cx).read(cx).video.is_none() {
         return;
     }
-    if let Command::Next | Command::Previous | Command::Raise = command {
+    if let Command::Next | Command::Previous = command {
         // moving through "Up next" opens the watch page, which needs the main window
         let pip = crate::ui::pip::handle(cx);
         let Some(main) = cx.windows().into_iter().find(|w| Some(*w) != pip) else { return };
         let _ = main.update(cx, |_, window, cx| match command {
             Command::Next => crate::ui::app::play_next(window, cx),
-            Command::Previous => crate::ui::app::play_previous(window, cx),
-            _ => {
-                crate::ui::app::restore_window(window);
-                window.activate_window();
-            }
+            _ => crate::ui::app::play_previous(window, cx),
         });
         return;
     }
     player(cx).update(cx, |p, cx| {
         match command {
             Command::Play if p.eof || p.paused => p.toggle_pause(cx),
-            Command::Pause | Command::Stop if !p.paused => p.set_paused(true, cx),
+            Command::Pause if !p.paused => p.set_paused(true, cx),
             Command::Toggle => p.toggle_pause(cx),
             Command::Seek(t) => p.seek_to(t),
-            Command::SeekBy(by) => {
-                let t = p.time + by;
-                p.seek_to(t);
-            }
             _ => return,
         }
         cx.notify();

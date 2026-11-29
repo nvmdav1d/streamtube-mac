@@ -990,7 +990,7 @@ fn find_ytdlp(custom: &str) -> Option<String> {
         candidates.push(custom.to_string());
     }
     // bundled next to the app (installer) or kept in the data folder
-    let exe = if cfg!(windows) { "yt-dlp.exe" } else { "yt-dlp" };
+    let exe = "yt-dlp";
     if let Some(d) = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.to_path_buf())) {
         let p = d.join(exe);
         if p.is_file() {
@@ -1014,11 +1014,6 @@ fn find_ytdlp(custom: &str) -> Option<String> {
 }
 
 pub fn hide_window(cmd: &mut Command) {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
     let _ = cmd;
 }
 
